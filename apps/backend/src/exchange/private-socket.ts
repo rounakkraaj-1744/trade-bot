@@ -1,16 +1,10 @@
 import { createHmac } from "node:crypto";
 import io from "socket.io-client";
 import { config } from "../config/index.js";
+import type { PrivateAccountEvents } from "./types";
 
 const SOCKET_URL = "wss://stream-spot.coindcx.com";
 const PRIVATE_CHANNEL = "coindcx";
-
-export interface PrivateAccountEvents {
-  onBalance: (data: unknown) => void;
-  onOrder: (data: unknown) => void;
-  onTrade: (data: unknown) => void;
-  onStatus: (status: string) => void;
-}
 
 export function connectPrivateAccount(events: PrivateAccountEvents): SocketIOClient.Socket {
   if (!config.coindcxApiKey || !config.coindcxApiSecret) {
@@ -41,20 +35,20 @@ export function connectPrivateAccount(events: PrivateAccountEvents): SocketIOCli
   });
 
   socket.on("error", (error: Error) => events.onStatus(`RECONNECTING · ${error?.message ?? String(error)}`));
-  
-  socket.on("balance-update", (response: { data?: unknown }) => { 
-    events.onStatus("AUTHENTICATED · PRIVATE CHANNEL ACTIVE"); 
-    events.onBalance(response?.data ?? response); 
-  });
-  
-  socket.on("order-update", (response: { data?: unknown }) => { 
-    events.onStatus("AUTHENTICATED · PRIVATE CHANNEL ACTIVE"); 
-    events.onOrder(response?.data ?? response); 
+
+  socket.on("balance-update", (response: { data?: unknown }) => {
+    events.onStatus("AUTHENTICATED · PRIVATE CHANNEL ACTIVE");
+    events.onBalance(response?.data ?? response);
   });
 
-  socket.on("trade-update", (response: { data?: unknown }) => { 
-    events.onStatus("AUTHENTICATED · PRIVATE CHANNEL ACTIVE"); 
-    events.onTrade(response?.data ?? response); 
+  socket.on("order-update", (response: { data?: unknown }) => {
+    events.onStatus("AUTHENTICATED · PRIVATE CHANNEL ACTIVE");
+    events.onOrder(response?.data ?? response);
+  });
+
+  socket.on("trade-update", (response: { data?: unknown }) => {
+    events.onStatus("AUTHENTICATED · PRIVATE CHANNEL ACTIVE");
+    events.onTrade(response?.data ?? response);
   });
 
   return socket;

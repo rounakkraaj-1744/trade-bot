@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Trading Engine Replay</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font:
+          15px system-ui,
+          sans-serif;
+        background: #0b1020;
+        color: #e5e7eb;
+      }
+
+      body {
+        max-width: 1100px;
+        margin: 32px auto;
+        padding: 0 20px;
+      }
+
+      h1 {
+        margin-bottom: 4px;
+      }
+
+      .muted {
+        color: #9ca3af;
+      }
+
+      button,
+      input {
+        font: inherit;
+        padding: 10px;
+        border-radius: 8px;
+        border: 1px solid #374151;
+        background: #111827;
+        color: inherit;
+      }
+
+      button {
+        cursor: pointer;
+        background: #0e7490;
+        border: 0;
+        margin-left: 8px;
+      }
+
+      .card {
+        background: #111827;
+        border: 1px solid #263244;
+        border-radius: 12px;
+        padding: 16px;
+        margin: 16px 0;
+      }
+
+      .metrics {
+        display: flex;
+        gap: 28px;
+        flex-wrap: wrap;
+      }
+
+      .metric strong {
+        display: block;
+        font-size: 22px;
+      }
+
+      .chart {
+        width: 100%;
+        height: 320px;
+      }
+
+      .positive {
+        color: #34d399;
+      }
+
+      .negative {
+        color: #fb7185;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      td,
+      th {
+        text-align: left;
+        padding: 8px;
+        border-bottom: 1px solid #263244;
+      }
+    </style>
+  </head>
+
+  <body>
+    <h1>Trading Engine Replay</h1>
+    <div class="muted">Runs the same TypeScript strategy and fill simulator used by backtest and paper trading.</div>
+    <section class="card">
+      <label>15-minute candles CSV <input id="file" type="file" accept=".csv,text/csv" /></label>
+      <button id="run">Replay</button>
+      <p class="muted">
+        Columns: time,open,high,low,close,volume. Time may be Unix milliseconds or ISO date. Export from the backend
+        with <code>export-candles BTCUSDT candles.csv</code>.
+      </p>
+      <div id="status" class="muted">Choose a recorded CSV to begin.</div>
+    </section>
+    <section class="card metrics" id="metrics"></section>
+    <section class="card">
+      <h2>Price and trades</h2>
+      <svg
+        class="chart"
+        id="chart"
+        viewBox="0 0 1000 320"
+        role="img"
+        aria-label="Price chart with simulated trades"
+      ></svg>
+    </section>
+    <section class="card">
+      <h2>Recent trades</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Side</th>
+            <th>Time</th>
+            <th>Price</th>
+            <th>Quantity</th>
+            <th>Net P&amp;L</th>
+          </tr>
+        </thead>
+        <tbody id="trades"></tbody>
+      </table>
+    </section>
+    <script type="module">
+      import { replayCsv, drawChart } from "./replay.js";
+      document.getElementById("run").addEventListener("click", async () => {
+        const file = document.getElementById("file").files[0];
+        if (!file) {
+          document.getElementById("status").textContent = "Choose a CSV file first.";
+          return;
+        }
+        document.getElementById("status").textContent = "Loading recorded candles…";
+        try {
+          const result = replayCsv(await file.text());
+          document.getElementById("status").textContent =
+            `${result.candles.length} candles · ${result.trades.length} closed trades`;
+          const pnl = result.finalEquity - result.initialCapital;
+          document.getElementById("metrics").innerHTML =
+            `<div class="metric">Initial capital<strong>${result.initialCapital.toFixed(2)}</strong></div><div class="metric">Final equity<strong>${result.finalEquity.toFixed(2)}</strong></div><div class="metric">Net return<strong class="${pnl >= 0 ? "positive" : "negative"}">${((pnl / result.initialCapital) * 100).toFixed(2)}%</strong></div><div class="metric">Trades<strong>${result.trades.length}</strong></div><div class="metric">Win rate<strong>${result.winRate.toFixed(1)}%</strong></div>`;
+          const body = document.getElementById("trades");
+          body.replaceChildren();
+          for (const trade of result.trades.slice(-20).reverse()) {
+            const row = document.createElement("tr");
+            row.innerHTML = `<td>${trade.side}</td><td>${new Date(trade.time).toLocaleString()}</td><td>${trade.price.toFixed(4)}</td><td>${trade.quantity.toFixed(6)}</td><td class="${trade.pnl >= 0 ? "positive" : "negative"}">${trade.pnl.toFixed(2)}</td>`;
+            body.append(row);
+          }
+          drawChart(document.getElementById("chart"), result);
+        } catch (error) {
+          document.getElementById("status").textContent = `Replay failed: ${error.message}`;
+        }
+      });
+    </script>
+  </body>
+</html>

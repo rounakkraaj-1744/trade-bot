@@ -1,15 +1,10 @@
 import { createHmac, randomUUID } from "node:crypto";
 import axios from "axios";
 import { config } from "../config/index.js";
+import type { CoinDcxBalance, CreateSpotOrder, SpotMarketDetails } from "./types";
 
 const BASE_URL = "https://api.coindcx.com";
 let submittedOrdersThisRun = 0;
-
-export interface CoinDcxBalance {
-  currency: string;
-  balance: number;
-  locked_balance: number;
-}
 
 function credentials() {
   if (!config.coindcxApiKey || !config.coindcxApiSecret) {
@@ -40,34 +35,25 @@ export async function getBalances(): Promise<CoinDcxBalance[]> {
   return signedPost<CoinDcxBalance[]>("/exchange/v1/users/balances", {});
 }
 
-export interface CreateSpotOrder {
-  side: "buy" | "sell";
-  market: string;
-  quantity: number;
-  type?: "market_order" | "limit_order";
-  price?: number;
-  clientOrderId?: string;
-}
-
-export interface SpotMarketDetails {
-  coindcx_name: string;
-  target_currency_precision: number;
-  min_quantity: number;
-  max_quantity: number;
-  max_quantity_market?: number;
-  min_market_orders_qty?: number;
-  min_notional?: number;
-  step?: number;
-  status: string;
-  order_types: string[];
+export async function getOrderStatuses(clientOrderIds: string[]): Promise<unknown[]> {
+  if (!clientOrderIds.length) return [];
+  const response = await signedPost<unknown>("/exchange/v1/orders/status_multiple", {
+    client_order_ids: clientOrderIds.slice(0, 10),
+  });
+  if (Array.isArray(response)) return response;
+  if (response && typeof response === "object" && Array.isArray((response as Record<string, unknown>).orders))
+    return (response as { orders: unknown[] }).orders;
+  return response && typeof response === "object" ? [response] : [];
 }
 
 let marketDetailsCache: SpotMarketDetails[] | undefined;
 
 export async function getMarketDetails(): Promise<SpotMarketDetails[]> {
-  if (marketDetailsCache) return marketDetailsCache;
+  if (marketDetailsCache) 
+    return marketDetailsCache;
   const response = await axios.get<SpotMarketDetails[]>(`${BASE_URL}/exchange/v1/markets_details`, { timeout: 15000 });
-  if (!Array.isArray(response.data)) throw new Error("Invalid CoinDCX market details response");
+  if (!Array.isArray(response.data)) 
+    throw new Error("Invalid CoinDCX market details response");
   marketDetailsCache = response.data;
   return marketDetailsCache;
 }
@@ -83,9 +69,8 @@ export function roundQuantity(quantity: number, precision: number, step?: number
 }
 
 export async function createSpotOrder(order: CreateSpotOrder): Promise<unknown> {
-  if (!config.liveTrading)
-    throw new Error("Live order placement is disabled. Set LIVE_TRADING=true to enable it.")
-    ;
+  if (!config.liveTrading) 
+    throw new Error("Live order placement is disabled. Set LIVE_TRADING=true to enable it.");
   if (!Number.isFinite(order.quantity) || order.quantity <= 0)
     throw new Error("Order quantity must be positive and finite");
 
@@ -95,10 +80,12 @@ export async function createSpotOrder(order: CreateSpotOrder): Promise<unknown> 
     throw new Error("A positive price is required for a limit order");
   }
 
-  const orderLimit = Number(process.env.LIVE_ORDERS_PER_RUN_LIMIT ?? "0");
+  const orderLimit = config.liveOrdersPerRunLimit;
 
   if (!Number.isInteger(orderLimit) || orderLimit < 1) {
-    throw new Error("Live order placement requires a positive LIVE_ORDERS_PER_RUN_LIMIT as an explicit per-run order cap");
+    throw new Error(
+      "Live order placement requires a positive LIVE_ORDERS_PER_RUN_LIMIT as an explicit per-run order cap",
+    );
   }
 
   if (submittedOrdersThisRun >= orderLimit) {
@@ -106,12 +93,12 @@ export async function createSpotOrder(order: CreateSpotOrder): Promise<unknown> 
   }
 
   const market = exchangeMarketSymbol(order.market);
-  const details = (await getMarketDetails()).find(item => exchangeMarketSymbol(item.coindcx_name) === market);
+  const details = (await getMarketDetails()).find((item) => exchangeMarketSymbol(item.coindcx_name) === market);
 
-  if (!details || details.status !== "active")
+  if (!details || details.status !== "active") 
     throw new Error(`CoinDCX market ${market} is unavailable or inactive`);
 
-  if (!details.order_types.includes(orderType))
+  if (!details.order_types.includes(orderType)) 
     throw new Error(`${orderType} is not enabled for ${market}`);
 
   const quantity = roundQuantity(order.quantity, details.target_currency_precision, details.step);
@@ -120,7 +107,8 @@ export async function createSpotOrder(order: CreateSpotOrder): Promise<unknown> 
   if (quantity < minimumQuantity)
     throw new Error(`Order quantity ${quantity} is below ${market}'s minimum ${minimumQuantity}`);
 
-  const maximumQuantity = orderType === "market_order" ? details.max_quantity_market ?? details.max_quantity : details.max_quantity;
+  const maximumQuantity =
+    orderType === "market_order" ? (details.max_quantity_market ?? details.max_quantity) : details.max_quantity;
 
   if (quantity > maximumQuantity)
     throw new Error(`Order quantity ${quantity} exceeds ${market}'s maximum ${maximumQuantity}`);
@@ -133,8 +121,7 @@ export async function createSpotOrder(order: CreateSpotOrder): Promise<unknown> 
     client_order_id: order.clientOrderId ?? randomUUID().replaceAll("-", ""),
   };
 
-  if (orderType === "limit_order")
-    body.price_per_unit = order.price;
+  if (orderType === "limit_order") body.price_per_unit = order.price;
 
   submittedOrdersThisRun++;
 

@@ -6,7 +6,10 @@
     "build": "turbo run build",
     "dev": "cd apps/frontend && bun run dev",
     "lint": "turbo run lint",
-    "format": "prettier --write \"**/*.{ts,tsx,md}\"",
+    "replay:build": "bun build --target browser --format esm --outfile=apps/web-replay/public/replay.js apps/web-replay/src/replay.ts",
+    "test:replay": "bun test apps/web-replay/src/replay.test.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "check-types": "turbo run check-types"
   },
   "devDependencies": {

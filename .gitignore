@@ -26,6 +26,7 @@ coverage
 out/
 build
 dist
+apps/web-replay/public/replay.js
 
 
 # Debug
@@ -36,3 +37,9 @@ yarn-error.log*
 # Misc
 .DS_Store
 *.pem
+*.key
+*.csv
+apps/backend/data/*.db
+apps/backend/data/*.db-shm
+apps/backend/data/*.db-wal
+apps/backend/data/*.csv

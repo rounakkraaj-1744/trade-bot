@@ -1,159 +1,145 @@
-# Turborepo starter
+# CoinDCX Trading Bot
 
-This Turborepo starter is maintained by the Turborepo core team.
+A TypeScript/Bun trading system that feeds the same candle-based EMA/RSI strategy and execution model from recorded history and a live market stream, with separate paper and explicitly gated exchange order paths. It includes risk checks, durable order reconciliation, backtests, walk-forward reports, and a browser replay that runs the project engine. It is an engineering and research project; no profitability or real-account safety claim is made.
 
-## Using this example
+## Architecture
 
-Run the following command:
-
-```sh
-npx create-turbo@latest
+```mermaid
+flowchart LR
+  H[CoinDCX historical candles] --> N[Closed candle stream]
+  T[CoinDCX 1 second ticker] --> A[15 minute candle aggregator]
+  A --> N
+  N --> S[EMA crossover + RSI + hourly trend strategy]
+  S --> R[Risk checks]
+  R --> X{Execution adapter}
+  X -->|Backtest| B[Simulated fills + metrics]
+  X -->|Paper| P[Simulated fills + SQLite]
+  X -->|Live, explicitly enabled| L[CoinDCX order API]
+  L --> O[Order status stream + REST reconciliation]
+  B --> D[(SQLite)]
+  P --> D
+  O --> D
 ```
 
-## What's inside?
+Backtests use closed 15-minute candles and a closed 1-hour trend confirmation. The live feed is aggregated into finalized 15-minute candles and signals are evaluated only at candle boundaries. Backtest and paper fills share a fee/slippage model. The current fill model is an approximation and does not model order-book depth or market impact.
 
-This Turborepo includes the following packages/apps:
+## Requirements
 
-### Apps and Packages
+- Bun 1.2.17
+- Docker Compose (optional)
+- CoinDCX API credentials only for account balances/private updates or explicitly enabled live trading
 
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `@next/eslint-plugin-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+## Run locally
 
 ```sh
-cd my-turborepo
-turbo build
+bun install
+cp apps/backend/.env.example apps/backend/.env
+bun run --cwd apps/backend start
 ```
 
-Without global `turbo`, use your package manager:
+The default starts the terminal dashboard in paper mode. Set markets, quote currency, and risk parameters in `apps/backend/.env`. Never commit API credentials.
+
+### Commands
+
+Run from the backend directory:
 
 ```sh
-cd my-turborepo
-npx turbo build
-bun exec turbo build
-bun exec turbo build
+bun run index.ts paper
+bun run index.ts download --days 180
+bun run index.ts backtest
+bun run index.ts walk-forward walk-forward.html
+bun run index.ts tearsheet tearsheet.html
+bun run index.ts report
+bun run index.ts status
+bun run index.ts export trades.csv
+bun run index.ts export-candles BTCUSDT candles.csv
 ```
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+Historical data supports BTCINR, ETHINR and the configured USDT pairs (BTC, ETH, SOL, XRP, BNB, AVAX, LINK). Data is stored in SQLite. Backtest output includes strategy metrics, an equal-weight buy-and-hold comparison, a chronological holdout and an HTML tear sheet. `walk-forward` selects EMA/RSI parameters from prior training data for sequential test windows and produces per-fold metrics plus a buy-and-hold comparison. `tearsheet` rebuilds HTML for the latest stored backtest. `export-candles` writes recorded candles for browser replay.
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+## Replay demo and results
+
+There is no public replay URL or demo GIF published from this checkout yet. Run the browser replay locally using the steps below. Reports are data-dependent; this repository does not include personal or market CSV files, and no representative live-data run was produced for this change.
+
+| Measure                        | Result                                            | Caveat                                                        |
+| ------------------------------ | ------------------------------------------------- | ------------------------------------------------------------- |
+| Legacy backtest trade parity   | Automated deterministic fixture passes            | Proves refactor parity on that fixture only                   |
+| Streamed vs recorded decisions | Automated identical trades and ending equity test | Uses deterministic synthetic ticks, not multi-day market data |
+| Strategy vs buy-and-hold       | Not reported for a real dataset                   | Generate via `backtest` or `walk-forward` on your chosen data |
+| Live account orders            | Not tested                                        | No real order was submitted                                   |
+
+### Browser replay
+
+Export recorded 15-minute candles, bundle the actual engine for the browser, and serve the static demo:
 
 ```sh
-turbo build --filter=docs
+bun run --cwd apps/backend index.ts export-candles BTCUSDT candles.csv
+bun run replay:build
+python3 -m http.server 8000 --directory apps/web-replay
 ```
 
-Without global `turbo`:
+Open `http://localhost:8000`, select `candles.csv`, and run the replay. The browser uses the same `TradingEngine`, EMA/RSI strategy, and fill simulator as the backend; it does not send orders.
+
+## Configuration highlights
+
+See [`apps/backend/.env.example`](apps/backend/.env.example) for the full list.
+
+| Setting                                        | Default             | Purpose                                                                                 |
+| ---------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------- |
+| `TRADING_PAIRS`                                | seven USDT markets  | Markets the live ticker path follows and history downloader can request                 |
+| `FAST_EMA_PERIOD` / `SLOW_EMA_PERIOD`          | 9 / 21              | Crossover periods                                                                       |
+| `RSI_PERIOD`, `RSI_MIN`, `RSI_MAX`             | 14, 50, 68          | Entry filter                                                                             |
+| `LIVE_CANDLE_MINUTES`                          | 15                  | Live aggregation timeframe; keep at 15 minutes to match backtests                       |
+| `PAPER_FEE_PERCENT` / `PAPER_SLIPPAGE_PERCENT` | 0.002 / 0.001       | Simulated trading costs                                                                 |
+| `SIMULATED_LATENCY_MS`                         | 250                 | Simulated arrival delay, represented through adverse latency slippage                   |
+| `LATENCY_SLIPPAGE_PER_SECOND`                  | 0.0001              | Additional adverse price impact per second of simulated latency                         |
+| `MAX_BOOK_PARTICIPATION`                       | 0.25                | Maximum fraction consumed at each displayed book level                                  |
+| `RISK_PER_TRADE`, `MAX_POSITION_PERCENT`       | 0.005 / 0.30        | Backtest sizing and exposure constraints                                                |
+| `DAILY_LOSS_LIMIT`                             | 100                 | Halt new entries after daily equity drawdown or realized loss reaches this quote amount |
+| `STALE_DATA_SECONDS`                           | 10                  | Halt new entries when market data is stale                                              |
+| `KILL_SWITCH`                                  | false               | Block order execution at process startup                                                |
+| `LIVE_TRADING`                                 | false               | Enable CoinDCX order submission path                                                    |
+| `LIVE_ORDERS_PER_RUN_LIMIT`                    | 0                   | Required positive per-process order cap for live submissions                            |
+| `DATABASE_PATH`                                | `./data/trading.db` | SQLite file path                                                                         |
+
+`KILL_SWITCH` is read at startup; restart the process to change it. Paper and live state are stored in separate SQLite tables. Live position accounting only tracks positions created by this bot.
+
+When live mode is enabled, startup requires API credentials, a positive `LIVE_ORDERS_PER_RUN_LIMIT`, and `PAPER_TRADING=true` because both modes use the same guarded loop. Create a dedicated exchange API key with read/spot-trade permissions only and keep withdrawals disabled in the exchange account. Boolean safety settings accept only literal `true` or `false`.
+
+The market socket reconnects with bounded exponential delay and jitter, then resubscribes to ticker and depth channels. Long candle gaps discard incomplete candles and reset indicator warmup. Stale feeds halt entries and raise a dashboard event. On SIGINT/SIGTERM, the process persists local state and marks unresolved live intents `UNKNOWN` for startup reconciliation.
+
+The candle-engine paper account uses `engine_paper_*` tables. Existing tick-SMA balances and positions remain in legacy `sma_paper_*` tables and are not imported into the new strategy account.
+
+## Docker deployment (paper mode)
 
 ```sh
-npx turbo build --filter=docs
-bun exec turbo build --filter=docs
-bun exec turbo build --filter=docs
+docker compose up -d --build
+docker compose logs -f trading-bot
+docker compose down
 ```
 
-### Develop
+Compose uses application defaults, does not load `apps/backend/.env`, pins order placement off, and persists the SQLite directory on the host. To change runtime settings, edit the Compose `environment` section; API credentials are intentionally not forwarded. The included Compose file is a single-host paper deployment, not a production high-availability setup. Monitor restarts and disk space, back up the database, and do not remove the live-mode overrides casually.
 
-To develop all apps and packages, run the following command:
+## CI and checks
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+GitHub Actions installs the pinned Bun version, installs from the frozen lockfile, runs backend typechecking and tests, then builds the Docker image. Run the same checks locally:
 
 ```sh
-cd my-turborepo
-turbo dev
+bun run --cwd apps/backend typecheck
+bun run --cwd apps/backend test
+bun run test:replay
+bun run replay:build
+docker build -t trading-bot:local .
 ```
 
-Without global `turbo`, use your package manager:
+## Live trading status and limitations
 
-```sh
-cd my-turborepo
-npx turbo dev
-bun exec turbo dev
-bun exec turbo dev
-```
+Live exchange order execution has **not been validated against a real account or at scale**. This repository’s work did not submit a real order. Verify API permissions, market minimums, order status payloads, and reconciliation with a safe exchange environment before considering live use.
 
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+Backtest performance is not reported here as a general result. Compare the strategy with the report's fee-adjusted buy-and-hold baseline on the same market and date range; if the strategy return is lower, report that result plainly. Backtests use assumed costs and cannot prove live profitability.
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+Order intents use a client order ID and persist NEW/ACKED/PARTIAL/FILLED/CANCELLED/REJECTED/UNKNOWN states. On startup and private-stream reconnect, pending client IDs are queried through CoinDCX order status. Reconciliation is per intent; local holdings are not reconciled against all exchange balances or unrelated/manual orders. Unknown outcomes stay pending to avoid blind duplicate submissions.
 
-```sh
-turbo dev --filter=web
-```
+Other known limits: historical backtests do not have historical order-book snapshots, so they use latency and slippage assumptions rather than depth replay. Paper mode uses recent streamed depth when available and falls back to configured slippage when the book is missing or stale. Fees in live trade accounting may differ from actual exchange fees, and there is no interactive in-process kill switch. Walk-forward parameter selection remains exploratory, not a performance guarantee.
 
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-bun exec turbo dev --filter=web
-bun exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo login
-bun exec turbo login
-bun exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo link
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo link
-bun exec turbo link
-bun exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+See [DESIGN.md](DESIGN.md) for the engine timing, fill accounting, risk gates, order persistence, and validation assumptions.

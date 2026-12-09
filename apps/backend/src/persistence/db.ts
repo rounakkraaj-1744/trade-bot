@@ -5,9 +5,7 @@ import { config } from "../config/index";
 
 fs.mkdirSync(path.dirname(path.resolve(config.databasePath)), { recursive: true });
 
-export const db = new Database(
-    path.resolve(config.databasePath)
-);
+export const db = new Database(path.resolve(config.databasePath));
 
 db.exec("PRAGMA journal_mode = WAL");
 db.exec("PRAGMA foreign_keys = ON");
@@ -27,6 +25,30 @@ db.exec(`
     opened_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS sma_paper_trades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    coin TEXT NOT NULL,
+    entry_price REAL NOT NULL,
+    exit_price REAL NOT NULL,
+    quantity REAL NOT NULL,
+    invested_amount REAL NOT NULL,
+    sale_proceeds REAL NOT NULL,
+    realized_pnl REAL NOT NULL,
+    opened_at TEXT NOT NULL,
+    closed_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS engine_paper_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    balance REAL NOT NULL,
+    realized_pnl REAL NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS engine_paper_positions (
+    coin TEXT PRIMARY KEY,
+    entry_price REAL NOT NULL,
+    quantity REAL NOT NULL,
+    invested_amount REAL NOT NULL,
+    opened_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS engine_paper_trades (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     coin TEXT NOT NULL,
     entry_price REAL NOT NULL,
@@ -82,6 +104,26 @@ db.exec(`
     realized_pnl REAL NOT NULL,
     opened_at TEXT NOT NULL,
     closed_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS live_order_intents (
+    client_order_id TEXT PRIMARY KEY,
+    symbol TEXT NOT NULL,
+    side TEXT NOT NULL,
+    quantity REAL NOT NULL,
+    state TEXT NOT NULL,
+    exchange_order_id TEXT,
+    applied_quantity REAL NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS daily_risk_state (
+    mode TEXT NOT NULL,
+    day TEXT NOT NULL,
+    starting_equity REAL NOT NULL,
+    halted INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY(mode,day)
   );
   CREATE TABLE IF NOT EXISTS coindcx_live_positions (
     coin TEXT PRIMARY KEY,
@@ -231,9 +273,14 @@ db.exec(`
   );
 `);
 
+const liveOrderColumns = db.prepare("PRAGMA table_info(live_order_intents)").all() as Array<{ name: string }>;
+if (!liveOrderColumns.some((column) => column.name === "applied_quantity"))
+  db.exec("ALTER TABLE live_order_intents ADD COLUMN applied_quantity REAL NOT NULL DEFAULT 0");
+
 const paperStateColumns = db.prepare("PRAGMA table_info(paper_state)").all() as Array<{ name: string }>;
-if (!paperStateColumns.some(column => column.name === "initial_capital")) {
+if (!paperStateColumns.some((column) => column.name === "initial_capital")) {
   db.exec("ALTER TABLE paper_state ADD COLUMN initial_capital REAL NOT NULL DEFAULT 5000");
 }
 const dailyPnlColumns = db.prepare("PRAGMA table_info(paper_daily_pnl)").all() as Array<{ name: string }>;
-if (!dailyPnlColumns.some(column => column.name === "start_equity")) db.exec("ALTER TABLE paper_daily_pnl ADD COLUMN start_equity REAL");
+if (!dailyPnlColumns.some((column) => column.name === "start_equity"))
+  db.exec("ALTER TABLE paper_daily_pnl ADD COLUMN start_equity REAL");

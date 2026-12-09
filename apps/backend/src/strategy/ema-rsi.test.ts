@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { getSignal } from "./ema-rsi.js";
-import type { Candle } from "../exchange/coindcx.js";
+import type { Candle } from "../domain/types";
 
 function candle(time: number, close: number): Candle {
   return { time, open: close, high: close, low: close, close, volume: 1 };

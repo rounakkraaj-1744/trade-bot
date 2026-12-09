@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+.turbo/
+.git/
+apps/backend/data/
+apps/web-replay/public/
+*.db
+*.db-shm
+*.db-wal

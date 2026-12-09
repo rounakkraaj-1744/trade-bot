@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.17
+      - run: bun install --frozen-lockfile
+      - run: bun run format:check
+      - run: bun run --cwd apps/backend typecheck
+      - run: bun run --cwd apps/backend test
+      - run: bun run test:replay
+      - run: bun run replay:build
+      - run: docker build -t trading-bot:${{ github.sha }} .

@@ -1,0 +1,13 @@
+services:
+  trading-bot:
+    build: .
+    container_name: trading-bot
+    restart: unless-stopped
+    environment:
+      DATABASE_PATH: /app/apps/backend/data/trading.db
+      LIVE_TRADING: "false"
+      LIVE_ORDERS_PER_RUN_LIMIT: "0"
+      KILL_SWITCH: "false"
+    volumes:
+      - ./apps/backend/data:/app/apps/backend/data
+    stop_grace_period: 30s
